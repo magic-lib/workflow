@@ -49,8 +49,8 @@ func changeActionMethod[I, O any](method any) (ActionMethod, error) {
 		paramPtr, ok := param.(I)
 		if !ok {
 			var zero I
-			actionParam, ok := conv.ConvertForType(reflect.TypeOf(zero), param)
-			if !ok {
+			actionParam, err := conv.ConvertForType(reflect.TypeOf(zero), param)
+			if err != nil {
 				return nil, fmt.Errorf("param is not %T, not %T", paramPtr, reflect.TypeOf(zero).Name())
 			}
 			paramPtr, ok = actionParam.(I)

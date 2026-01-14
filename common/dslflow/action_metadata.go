@@ -60,7 +60,7 @@ func (am *ActionMetadata) checkArguments(arguments any) error {
 
 	// 检查参数类型是否匹配
 	if am.ArgumentType != nil {
-		if _, ok := conv.ConvertForType(am.ArgumentType, arguments); !ok {
+		if _, err1 := conv.ConvertForType(am.ArgumentType, arguments); err1 != nil {
 			return fmt.Errorf("arguments type does not match required type: %v", am.ArgumentType)
 		}
 	}
@@ -120,7 +120,7 @@ func (am *ActionMetadata) Execute(ctx context.Context, arguments any) (any, erro
 func (am *ActionMetadata) executeAction(ctx context.Context, action ActionExecutor, arguments any) (any, error) {
 	// 如果指定了参数类型且可以转换，则使用转换后的参数
 	if am.ArgumentType != nil {
-		if convertedArgs, ok := conv.ConvertForType(am.ArgumentType, arguments); ok {
+		if convertedArgs, err := conv.ConvertForType(am.ArgumentType, arguments); err == nil {
 			return action.ActionExecute(ctx, convertedArgs)
 		}
 	}

@@ -5,7 +5,6 @@ import (
 	"github.com/magic-lib/go-plat-utils/cond"
 	"github.com/magic-lib/go-plat-utils/conv"
 	"github.com/magic-lib/go-plat-utils/templates"
-	cmap "github.com/orcaman/concurrent-map"
 	"github.com/samber/lo"
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
@@ -21,13 +20,13 @@ const (
 )
 
 // 辅助函数：将普通 map 转换为 cmap.ConcurrentMap
-func newConcurrentMap(data map[string]any) cmap.ConcurrentMap {
-	cm := cmap.New()
-	for k, v := range data {
-		cm.Set(k, v)
-	}
-	return cm
-}
+//func newConcurrentMap(data map[string]any) cmap.ConcurrentMap {
+//	cm := cmap.New()
+//	for k, v := range data {
+//		cm.Set(k, v)
+//	}
+//	return cm
+//}
 
 func createMap(data any) map[string]any {
 	m := make(map[string]any)
@@ -128,8 +127,8 @@ func replaceAllByBindings(args any, bindings ...map[string]any) (any, error) {
 		return args, nil
 	}
 
-	retInfo, ok := conv.ConvertForType(reflect.TypeOf(args), allParamStrRet)
-	if ok {
+	retInfo, err := conv.ConvertForType(reflect.TypeOf(args), allParamStrRet)
+	if err == nil {
 		return retInfo, nil
 	}
 	return args, nil

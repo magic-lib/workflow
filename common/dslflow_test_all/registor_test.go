@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/agiledragon/gomonkey/v2"
 	"github.com/magic-lib/go-plat-utils/conv"
+	"github.com/magic-lib/go-plat-utils/utils"
 	"github.com/magic-lib/workflow/common/dslflow"
 	"testing"
 )
@@ -17,31 +18,20 @@ func (o *Order) GetOrderName(ctx context.Context, id int) (string, error) {
 	if id == 0 {
 		return "", fmt.Errorf("err:no id")
 	}
-	return fmt.Sprintf("add: %d", id+1), nil
+	return fmt.Sprintf("%d", id+1), nil
 }
 
-var ns = ""
+var ns = "order"
 var actionName = "GetOrderName"
 
 func registerAction() {
 	orderModel := &Order{
-		Name: "tianlin999",
+		Name: "tianlin999777",
 	}
-
-	// 1. 创建打桩器
-	patch := gomonkey.NewPatches()
-	//defer patch.Reset() // 测试结束后恢复原函数，避免影响其他测试
-
-	// 2. 打桩：替换 GetUserID 函数，当输入为 "alice" 时返回 100
-	patch.ApplyMethod(orderModel, "GetOrderName", func(o *Order, ctx context.Context, id int) (string, error) {
-		fmt.Println("add", id, "success", o.Name)
-		return "success", nil
-	})
-
 	getOrderNameInterface, err := dslflow.ChangeActionInterface[int, string](orderModel.GetOrderName, &dslflow.ActionMetadata{
 		Namespace:            ns,
 		Activity:             actionName,
-		RequiredArgumentKeys: []string{"aaa"},
+		RequiredArgumentKeys: []string{"name"},
 	})
 	if err != nil {
 		fmt.Println(err)
@@ -49,11 +39,11 @@ func registerAction() {
 	}
 
 	// 可以放一起进行注册
-	actionMap := map[string]dslflow.ActionInterface{
-		actionName: getOrderNameInterface,
+	actionList := []dslflow.ActionInterface{
+		getOrderNameInterface,
 	}
 
-	for _, v := range actionMap {
+	for _, v := range actionList {
 		err = dslflow.RegisterAction(v)
 		if err != nil {
 			fmt.Println(err)
@@ -65,21 +55,55 @@ func registerAction() {
 func TestActionRegister(t *testing.T) {
 	registerAction()
 
-	aa, err := dslflow.GetAction(ns, actionName)
+	actionFun, err := dslflow.GetAction(ns, actionName)
 	if err != nil {
 		fmt.Println(err)
 		return
 	}
-	data11 := aa.ActionMetadata()
-	fmt.Println(conv.String(data11))
+	actionData := actionFun.ActionMetadata()
+	fmt.Println(conv.String(actionData))
 
-	kk, err := aa.ActionExecute(context.Background(), 0)
-	fmt.Println(kk, err)
-	kk, err = aa.ActionExecute(context.Background(), 5)
-	fmt.Println(kk, err)
+	testCases := []*utils.TestStruct{
+		{"err", []any{0}, []any{"err:no id"}, func(n int) string {
+			_, err := actionFun.ActionExecute(context.Background(), n)
+			if err != nil {
+				return err.Error()
+			}
+			return ""
+		}},
+		{"int", []any{5}, []any{"6"}, func(n int) string {
+			intStr, err := actionFun.ActionExecute(context.Background(), n)
+			if err != nil {
+				return err.Error()
+			}
+			return conv.String(intStr)
+		}},
+		{"int2", []any{"7"}, []any{"8"}, func(n int) string {
+			fmt.Println("\nexecute:")
+			mm, err := actionData.Execute(context.Background(), "7")
+			if err != nil {
+				return err.Error()
+			}
+			return conv.String(mm)
+		}},
+	}
+	utils.TestFunction(t, testCases, nil)
+}
 
-	fmt.Println("\nexecute:")
-	mm, err := data11.Execute(context.Background(), "7")
-	fmt.Println(mm, err)
+func ApplyMethod() {
+	orderModel := &Order{
+		Name: "tianlin999",
+	}
 
+	// 1. 创建打桩器
+	patch := gomonkey.NewPatches()
+	defer patch.Reset() // 测试结束后恢复原函数，避免影响其他测试
+
+	// 2. 打桩：替换 GetUserID 函数，当输入为 "alice" 时返回 100
+	temp := patch.ApplyMethod(orderModel, actionName, func(o *Order, ctx context.Context, id int) (string, error) {
+		fmt.Println("add patches", id, "success", o.Name)
+		return "success", nil
+	})
+
+	fmt.Println(temp)
 }
