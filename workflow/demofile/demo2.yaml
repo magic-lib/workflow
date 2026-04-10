@@ -1,0 +1,70 @@
+name: "search_content"
+desc: "串行与并行混合流程"
+key_prefix: "KASS_" # 每一个Action 的前缀，比如 id:check-code，则返回的所有值在 KASS_check-code 下
+variables:
+  - key: "name"
+    value: "paas"
+    override_policy: "FRONTEND_ONLY"
+  - key: "age"
+    value: "paas"
+    override_policy: "FRONTEND_ONLY"
+root:
+  - id: check-code #id为空，则表示不会保存所有参数
+    desc: "生成欢迎语"
+    namespace: ""
+    activity: "check-code" # 注册的业务方法名
+    arguments:
+      - key: "name"
+        value: "paas"
+        override_policy: "FRONTEND_ONLY"
+      - key: "age"
+        value: "paas"
+        override_policy: "FRONTEND_ONLY"
+    responses:
+      cd_id: "{{.outputs.cd_id}}" #返回的重命名，如果没有，则返回方法的所有输出
+    hooks: # 钩子程序，比如打日志，错误发消息等
+      start:
+        activity: check-cd
+        arguments:
+          - key: "name"
+            value: "paas"
+            override_policy: "FRONTEND_ONLY"
+          - key: "age"
+            value: "paas"
+            override_policy: "FRONTEND_ONLY"
+        responses:
+          cd_id: "{{.outputs.cd_id}}"
+    control:
+      when: "{{.outputs.cd_id}}" # 判断条件是否允许执行check-code
+      when_depends: # 主要解决when中含有的变量的获取值
+        - activity:
+            id: del-cd-recycling
+            activity: del-cd-recycling
+      onexit: "exit" # 执行结束，返回的变量
+      onerror: "ignore" # 出现错误后的处理方式
+      timeout: 600
+      cached: true
+      retry_policy:
+        maximum_attempts: 3
+      execution_order: # 这是默认的执行顺序
+        - parallel
+        - sequence
+        - activity
+    parallel:
+      - activity:
+          id: del-cd-recycling
+          activity: del-cd-recycling
+      - activity:
+          id: del-cd-auto-trigger
+          activity: del-cd-auto-trigger
+    sequence:
+      - activity:
+          id: del-cd-recycling
+          activity: del-cd-recycling
+      - activity:
+          id: del-cd-auto-trigger
+          activity: del-cd-auto-trigger
+activities: # 公共的注册方法，主要是为了注册param等参数，不用每次使用都进行重新注册了
+  - activity: del-cd-recycling
+responses:
+  paas_name: "{{.variables.name}}"

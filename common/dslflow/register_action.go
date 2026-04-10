@@ -77,9 +77,6 @@ func ChangeActionInterface[I, O any](method any, ac *ActionMetadata) (ActionInte
 	if ac.Activity == "" {
 		return nil, fmt.Errorf("activity name is empty")
 	}
-	if ac.ActionType == "" {
-		ac.ActionType = ActionTypeQuery
-	}
 
 	am, err := changeActionMethod[I, O](method)
 	if err != nil {

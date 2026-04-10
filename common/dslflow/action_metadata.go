@@ -13,8 +13,6 @@ import (
 )
 
 type (
-	ActionType string // ActionType 定义动作类型（查询/更新）
-
 	ActionInterface interface {
 		ActionExecutor
 		ActionMetadata() *ActionMetadata //定义具体的动作属性
@@ -26,15 +24,9 @@ type (
 	}
 )
 
-const (
-	ActionTypeQuery  ActionType = "query"  // 条件执行：查询（无副作用）
-	ActionTypeUpdate ActionType = "update" // 动作：数据更新（有副作用）
-)
-
 type (
 	// ActionMetadata 动作的元数据配置（集中管理所有描述性字段）
 	ActionMetadata struct {
-		ActionType           ActionType     `yaml:"action_type" json:"action_type"` // 动作类型：query/update
 		Namespace            string         `yaml:"namespace" json:"namespace"`
 		Activity             string         `yaml:"activity" json:"activity"`                             // 活动名,对应执行的相应方法
 		Description          string         `yaml:"description" json:"description"`                       // 动作描述

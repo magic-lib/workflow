@@ -31,21 +31,21 @@ func (s *Statement) Execute(ctx context.Context, vars map[string]any) (map[strin
 
 	var resultVars = cloneMap(vars)
 	var retErr error
-	lo.ForEachWhile(activityExcByOrder, func(orderName OrderType, index int) bool {
+	lo.ForEachWhile(activityExcByOrder, func(sortName SortType, index int) bool {
 		var err error
 		var resultVarsTemp map[string]any
-		if orderName == activity {
+		if sortName == activity {
 			resultVarsTemp, err = s.Activity.Execute(ctx, resultVars)
-		} else if orderName == sequence {
+		} else if sortName == sequence {
 			resultVarsTemp, err = s.Sequence.Execute(ctx, resultVars)
-		} else if orderName == parallel {
+		} else if sortName == parallel {
 			resultVarsTemp, err = s.Parallel.Execute(ctx, resultVars)
 		}
 		if err != nil {
 			if s.Control.shouldIgnoreOnError() {
 				return true
 			}
-			retErr = multierr.Append(retErr, fmt.Errorf("activity %s execute failed: %w", orderName, err))
+			retErr = multierr.Append(retErr, fmt.Errorf("activity %s execute failed: %w", sortName, err))
 			fmt.Printf("警告：节点执行出错但继续流程: %v\n", err)
 			return false
 		} else {
@@ -60,19 +60,19 @@ func (s *Statement) Execute(ctx context.Context, vars map[string]any) (map[strin
 					var multiErrTemp error
 					indexTemp := params[0].(int)
 					newVarsTemp := params[1].(map[string]any)
-					activityExcByOrderTemp := params[2].([]OrderType)
+					activityExcByOrderTemp := params[2].([]SortType)
 					for j := indexTemp + 1; j < len(activityExcByOrderTemp); j++ {
 						var err error
 						var resultVarsTemp map[string]any
-						if orderName == activity {
+						if sortName == activity {
 							resultVarsTemp, err = s.Activity.Execute(asyncCtx, newVarsTemp)
-						} else if orderName == sequence {
+						} else if sortName == sequence {
 							resultVarsTemp, err = s.Sequence.Execute(asyncCtx, newVarsTemp)
-						} else if orderName == parallel {
+						} else if sortName == parallel {
 							resultVarsTemp, err = s.Parallel.Execute(asyncCtx, newVarsTemp)
 						}
 						if err != nil {
-							multiErrTemp = multierr.Append(multiErrTemp, fmt.Errorf("activity %s execute failed: %w", orderName, err))
+							multiErrTemp = multierr.Append(multiErrTemp, fmt.Errorf("activity %s execute failed: %w", sortName, err))
 						} else {
 							if len(resultVarsTemp) > 0 {
 								newVarsTemp = lo.Assign(newVarsTemp, resultVarsTemp)

@@ -1,0 +1,21 @@
+variables:
+  name: "zhangsan"
+  age: 50
+root:
+  activity:
+    id: check-code
+    namespace: ""
+    activity: check-code
+    responses:
+      checked: "{{.}}"
+    timeout: 600
+    cached: true
+    retry_policy:
+      maximum_attempts: 3
+  control:
+    when: "true"
+    onexit: "exit"
+  sequence:
+
+responses:
+  paas_name: "{{.variables.name}}"
