@@ -38,7 +38,7 @@ type (
 		RetryPolicy   RetryPolicy `yaml:"retry_policy" json:"retry_policy,omitempty"`     // 重试策略
 		OnError       OnErrorType `yaml:"onerror" json:"onerror,omitempty"`               // 如果出现执行错误了，是直接跳出，还是继续执行
 		OnExit        OnExitType  `yaml:"onexit" json:"onexit,omitempty"`                 // 是否执行完当前的Activity后，就直接返回，后续的则子流程
-		DelayDuration int         `yaml:"delay_duration" json:"delay_duration,omitempty"` // 延时多长时间执行
+		DelayDuration int         `yaml:"delay_duration" json:"delay_duration,omitempty"` // 延时多长时间执行 ==0 立即执行，> 0 延时执行，<0 异步执行
 	}
 )
 

@@ -3,6 +3,7 @@ package workflow
 import (
 	"context"
 	"github.com/magic-lib/go-plat-utils/conv"
+	"github.com/magic-lib/go-plat-utils/goroutines"
 	"github.com/magic-lib/go-plat-utils/templates"
 	"github.com/magic-lib/go-plat-utils/utils/httputil/param"
 	"github.com/samber/lo"
@@ -128,8 +129,39 @@ func (ac *Activity) Execute(ctx context.Context, args map[string]any) (map[strin
 		defer cancel()
 	}
 
-	if oneExec, ok := ac.Hooks[LifecycleEventOnStart]; ok {
+	if ac.Control.DelayDuration > 0 {
+		select {
+		case <-time.After(time.Duration(ac.Control.DelayDuration) * time.Second):
+		case <-execCtx.Done():
+			return inputParams, execCtx.Err()
+		}
+	} else if ac.Control.DelayDuration < 0 {
+		goroutines.GoAsyncTimeout(time.Duration(ac.Control.Timeout)*time.Second, func(paramsIn ...any) (T, error) {
 
+		})
+	}
+
+	retData, err := ac.executeByHookEvent(execCtx, LifecycleEventOnStart, inputParams)
+	if err != nil {
+		return inputParams, err
+	}
+
+	retData, err = ac.executeByHookEvent(execCtx, LifecycleEventOnComplete, inputParams)
+	if err != nil {
+		return inputParams, err
+	}
+
+	retData, err = ac.executeByHookEvent(execCtx, LifecycleEventOnSuccess, inputParams)
+	if err != nil {
+		return inputParams, err
+	}
+	retData, err = ac.executeByHookEvent(execCtx, LifecycleEventOnError, inputParams)
+	if err != nil {
+		return inputParams, err
+	}
+	retData, err = ac.executeByHookEvent(execCtx, LifecycleEventOnTimeout, inputParams)
+	if err != nil {
+		return inputParams, err
 	}
 
 	//
