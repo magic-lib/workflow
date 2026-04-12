@@ -17,7 +17,7 @@ func (m *bindMethodAdapter) Name() string {
 	return m.actionMeta.Name()
 }
 func (m *bindMethodAdapter) Execute(ctx context.Context, params any) (any, error) {
-	return m.method(ctx, params)
+	return m.actionMeta.Execute(ctx, params)
 }
 func (m *bindMethodAdapter) ActionMetaData() *ActionMetaData {
 	return m.actionMeta
@@ -59,11 +59,27 @@ func RegisterAction(ai ActionInterface) error {
 	return plugins.Register(am.Namespace, ai)
 }
 
-// GetAction 获取Action方法
-func GetAction(ns string, activity string) (plugins.Plugin, error) {
+func getFunction(ns string, activity string) (utils.ContextAnyHandler, error) {
 	ai, err := plugins.Load(ns, activity)
 	if err != nil {
 		return nil, fmt.Errorf("activity err: %v is not registered, ns:%s, activity:%s", err, ns, activity)
 	}
-	return ai, nil
+	am, ok := ai.(*bindMethodAdapter)
+	if ok {
+		return am.method, nil
+	}
+	return nil, nil
+}
+
+// GetAction 获取Action方法
+func GetAction(ns string, activity string) (ActionInterface, error) {
+	ai, err := plugins.Load(ns, activity)
+	if err != nil {
+		return nil, fmt.Errorf("activity err: %v is not registered, ns:%s, activity:%s", err, ns, activity)
+	}
+	am, ok := ai.(ActionInterface)
+	if ok {
+		return am, nil
+	}
+	return nil, fmt.Errorf("activity %s is not registered, ns:%s, activity:%s", activity, ns, activity)
 }

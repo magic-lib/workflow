@@ -10,7 +10,8 @@ import (
 )
 
 type Order struct {
-	Name string `json:"name"`
+	Name  string `json:"name"`
+	Group string `json:"group"`
 }
 
 func (o *Order) GetOrderName(ctx context.Context, id int) (string, error) {
@@ -20,8 +21,17 @@ func (o *Order) GetOrderName(ctx context.Context, id int) (string, error) {
 	return fmt.Sprintf("%d", id+1), nil
 }
 
+func (o *Order) GetMemberGroup(ctx context.Context, id int) (string, error) {
+	if id == 0 {
+		return "", fmt.Errorf("err:no id")
+	}
+	return "M8", nil
+}
+func (o *Order) GetOrderInfo(ctx context.Context, or *Order) (*Order, error) {
+	return or, nil
+}
+
 var ns = "order"
-var actionName = "GetOrderName"
 
 func registerAction() {
 	orderModel := &Order{
@@ -29,9 +39,40 @@ func registerAction() {
 	}
 	getOrderNameInterface, err := workflow.ChangeActionInterface[int, string](orderModel.GetOrderName, &workflow.ActionMetaData{
 		Namespace:    ns,
-		Activity:     actionName,
+		Activity:     "GetOrderName",
 		Desc:         "获取订单名称",
 		RequiredArgs: []string{"name", "age"},
+		Responses:    nil,
+	})
+
+	err = workflow.RegisterAction(getOrderNameInterface)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	getOrderNameInterface, err = workflow.ChangeActionInterface[int, string](orderModel.GetMemberGroup, &workflow.ActionMetaData{
+		Namespace:    ns,
+		Activity:     "GetMemberGroup",
+		Desc:         "获取用户客群",
+		RequiredArgs: []string{"name", "age"},
+		Responses:    nil,
+	})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	err = workflow.RegisterAction(getOrderNameInterface)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	getOrderNameInterface, err = workflow.ChangeActionInterface[*Order, *Order](orderModel.GetOrderInfo, &workflow.ActionMetaData{
+		Namespace:    ns,
+		Activity:     "GetOrderInfo",
+		Desc:         "获取订单信息",
+		RequiredArgs: []string{"name", "group"},
 		Responses:    nil,
 	})
 	if err != nil {
@@ -49,7 +90,7 @@ func registerAction() {
 func TestActionRegister(t *testing.T) {
 	registerAction()
 
-	actionFun, err := workflow.GetAction(ns, actionName)
+	actionFun, err := workflow.GetAction(ns, "GetOrderName")
 	if err != nil {
 		fmt.Println(err)
 		return

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/magic-lib/go-plat-utils/cond"
 	"github.com/magic-lib/go-plat-utils/plugins"
+	"github.com/magic-lib/go-plat-utils/utils"
 	"reflect"
 
 	"github.com/magic-lib/go-plat-utils/conv"
@@ -55,7 +56,7 @@ func (am *ActionMetaData) checkArguments(arguments any) error {
 	if len(am.RequiredArgs) > 0 {
 		missingArgs := am.findMissingRequiredArgs(arguments)
 		if len(missingArgs) > 0 {
-			return fmt.Errorf("missing required arguments: %v", missingArgs)
+			return fmt.Errorf("%s/%s missing required arguments: %v", am.Namespace, am.Activity, missingArgs)
 		}
 	}
 
@@ -70,7 +71,7 @@ func (am *ActionMetaData) checkResponses(retData any) error {
 
 	missingFields := am.findMissingRequiredFields(retData)
 	if len(missingFields) > 0 {
-		return fmt.Errorf("missing required response fields: %v", missingFields)
+		return fmt.Errorf("%s/%s missing required response fields: %v", am.Namespace, am.Activity, missingFields)
 	}
 	return nil
 }
@@ -83,38 +84,38 @@ func (am *ActionMetaData) Name() string {
 func (am *ActionMetaData) Execute(ctx context.Context, arguments any) (any, error) {
 	// 1. 验证输入参数
 	if err := am.checkArguments(arguments); err != nil {
-		return nil, fmt.Errorf("invalid arguments: %w", err)
+		return nil, fmt.Errorf("%s/%s invalid arguments: %w", am.Namespace, am.Activity, err)
 	}
 
-	onePlugin, err := GetAction(am.Namespace, am.Activity)
-	if err != nil {
-		return nil, fmt.Errorf("failed to load action: %w", err)
+	oneFunction, err := getFunction(am.Namespace, am.Activity)
+	if err != nil || oneFunction == nil {
+		return nil, fmt.Errorf("%s/%s failed to load action: %w", am.Namespace, am.Activity, err)
 	}
 
 	// 3. 转换参数并执行动作
-	retData, err := am.executeAction(ctx, onePlugin, arguments)
+	retData, err := am.executeAction(ctx, oneFunction, arguments)
 	if err != nil {
-		return retData, fmt.Errorf("action execution failed: %w", err)
+		return retData, fmt.Errorf("%s/%s action execution failed: %w", am.Namespace, am.Activity, err)
 	}
 
 	// 4. 验证返回数据
 	if err = am.checkResponses(retData); err != nil {
-		return retData, fmt.Errorf("invalid response data: %w", err)
+		return retData, fmt.Errorf("%s/%s invalid response data: %w", am.Namespace, am.Activity, err)
 	}
 
 	return retData, nil
 }
 
 // 执行动作的内部方法，处理参数转换
-func (am *ActionMetaData) executeAction(ctx context.Context, action plugins.Plugin, arguments any) (any, error) {
+func (am *ActionMetaData) executeAction(ctx context.Context, action utils.ContextAnyHandler, arguments any) (any, error) {
 	// 如果指定了参数类型且可以转换，则使用转换后的参数
 	if am.ArgumentType != nil {
 		if convertedArgs, err := conv.ConvertForType(am.ArgumentType, arguments); err == nil {
-			return action.Execute(ctx, convertedArgs)
+			return action(ctx, convertedArgs)
 		}
 	}
 	// 使用原始参数执行
-	return action.Execute(ctx, arguments)
+	return action(ctx, arguments)
 }
 
 // 查找缺失的必填参数

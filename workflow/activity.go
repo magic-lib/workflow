@@ -2,25 +2,36 @@ package workflow
 
 import (
 	"context"
+	"fmt"
+	"github.com/emicklei/go-restful/v3/log"
+	"github.com/magic-lib/go-plat-cache/cache"
 	"github.com/magic-lib/go-plat-utils/conv"
+	"github.com/magic-lib/go-plat-utils/crypto"
 	"github.com/magic-lib/go-plat-utils/goroutines"
 	"github.com/magic-lib/go-plat-utils/templates"
+	"github.com/magic-lib/go-plat-utils/templates/ruleengine"
 	"github.com/magic-lib/go-plat-utils/utils/httputil/param"
 	"github.com/samber/lo"
 	"time"
 )
 
+var (
+	activityCacheTime = 5 * time.Minute
+	activityCache     = cache.NewMemGoCache[map[string]any](activityCacheTime, 10*time.Minute)
+)
+
 type (
 	// Activity 单个 action 配置
 	Activity struct {
-		Id        string         `yaml:"id" json:"id,omitempty"` // 唯一标识，用于区分多个action
-		Desc      string         `yaml:"desc" json:"desc,omitempty"`
-		Namespace string         `yaml:"namespace" json:"namespace,omitempty"`
-		Activity  string         `yaml:"activity" json:"activity,omitempty"`
-		Arguments []*ParamConfig `yaml:"arguments" json:"arguments,omitempty"`
-		Responses map[string]any `yaml:"responses" json:"responses"`       // 返回的参数map，可以自定义添加内容，比如命名转换
-		Hooks     LifecycleHooks `yaml:"hooks" json:"hooks,omitempty"`     // activity执行时的钩子程序
-		Control   Control        `yaml:"control" json:"control,omitempty"` // 该activity的控制面板
+		Id             string         `yaml:"id" json:"id,omitempty"` // 唯一标识，用于区分多个action
+		Desc           string         `yaml:"desc" json:"desc,omitempty"`
+		Namespace      string         `yaml:"namespace" json:"namespace,omitempty"`
+		Activity       string         `yaml:"activity" json:"activity,omitempty"`
+		Arguments      []*ParamConfig `yaml:"arguments" json:"arguments,omitempty"`
+		InvokeArgument string         `yaml:"invoke_arg_template" json:"invoke_arg_template,omitempty"` // 如果参数直接是数字的话，则这里需要改为获取数字类型
+		Responses      map[string]any `yaml:"responses" json:"responses"`                               // 返回的参数map，可以自定义添加内容，比如命名转换
+		Hooks          LifecycleHooks `yaml:"hooks" json:"hooks,omitempty"`                             // activity执行时的钩子程序
+		Control        Control        `yaml:"control" json:"control,omitempty"`                         // 该activity的控制面板
 	}
 )
 
@@ -32,10 +43,13 @@ func (ac *Activity) mergeArguments(args map[string]any) map[string]any {
 	keyFieldConfigs := make(map[string]param.KeySourcePolicy)
 	backendConfig := make(map[string]any)
 	lo.ForEach(ac.Arguments, func(arg *ParamConfig, _ int) {
+		if arg.OverridePolicy == "" {
+			arg.OverridePolicy = param.KeyPolicyFrontendPriority
+		}
 		keyFieldConfigs[arg.Key] = arg.OverridePolicy
 		backendConfig[arg.Key] = arg.Value
 	})
-	jsonTemplate := templates.NewJsonTemplate("", "")
+	jsonTemplate := templates.NewJsonMapTemplate()
 	newArgs, err := jsonTemplate.Replace(backendConfig, args)
 	if err == nil {
 		_ = conv.Unmarshal(newArgs, &backendConfig)
@@ -55,7 +69,7 @@ func (ac *Activity) getResponseStoreKey(keyPrefix string) string {
 }
 
 // createResponse 生成返回的结果
-func (ac *Activity) createResponse(keyPrefix string, requestParams any, retData any) map[string]any {
+func (ac *Activity) createResponse(keyPrefix string, actionFun ActionInterface, requestParams any, retData any) map[string]any {
 	resultMap := make(map[string]any)
 
 	paramMap := make(map[string]any)
@@ -74,8 +88,17 @@ func (ac *Activity) createResponse(keyPrefix string, requestParams any, retData 
 	resultMap = lo.Assign(resultMap, retMap)
 
 	if ac.Id != "" {
+		newParam, err := conv.ConvertForType(actionFun.ActionMetaData().ArgumentType, requestParams)
+		if err == nil {
+			requestParams = newParam
+		}
+		idKey := ac.Id
+		if ac.Control.returnKeyPrefix != "" {
+			idKey = ac.Control.returnKeyPrefix + idKey
+		}
+
 		resultMap = lo.Assign(resultMap, map[string]any{
-			ac.Id: map[string]any{
+			idKey: map[string]any{
 				Arguments: requestParams,
 				Responses: retData,
 			},
@@ -117,10 +140,15 @@ func (ac *Activity) createResponse(keyPrefix string, requestParams any, retData 
 //		return nil, lastErr // 返回最后一次错误
 //	}
 
+func (ac *Activity) WithReturnKeyPrefix(keyPrefix string) {
+	ac.Control.returnKeyPrefix = keyPrefix
+}
+
 // Execute 执行动作主逻辑：合并参数→执行依赖→执行主动作→合并结果
 func (ac *Activity) Execute(ctx context.Context, args map[string]any) (map[string]any, error) {
 	// 0、获取当前活动的所有参数
 	inputParams := ac.makeInputMap(args)
+	log.Print("activity start param:", conv.String(inputParams))
 
 	execCtx := ctx
 	if ac.Control.Timeout > 0 {
@@ -136,9 +164,50 @@ func (ac *Activity) Execute(ctx context.Context, args map[string]any) (map[strin
 			return inputParams, execCtx.Err()
 		}
 	} else if ac.Control.DelayDuration < 0 {
-		goroutines.GoAsyncTimeout(time.Duration(ac.Control.Timeout)*time.Second, func(paramsIn ...any) (T, error) {
-
+		_, err := goroutines.GoAsyncTimeout(time.Duration(ac.Control.Timeout)*time.Second, func(paramsIn ...any) (map[string]any, error) {
+			_, err := ac.execThisAction(execCtx, inputParams)
+			if err != nil {
+				return nil, err
+			}
+			return nil, nil
 		})
+		if err != nil {
+			return inputParams, err
+		}
+		return inputParams, nil
+	}
+	return ac.execThisAction(execCtx, inputParams)
+}
+
+func (ac *Activity) execThisAction(execCtx context.Context, inputParams map[string]any) (map[string]any, error) {
+	actionKey := ""
+	paramKey := ""
+	if ac.Control.CacheTime > 0 {
+		actionKey = ac.getResponseStoreKey(ac.Control.returnKeyPrefix)
+		paramKey = crypto.Md5(conv.String(inputParams))
+		//是否有缓存
+		actionResult, err := cache.NsGet[map[string]any](execCtx, activityCache, actionKey, paramKey)
+		if err == nil {
+			return actionResult, nil
+		}
+	}
+
+	if ac.Control.When != "" {
+		var checkBool bool
+		var err error
+		checkBool, inputParams, err = ac.execThisWhen(execCtx, ac.Control.returnKeyPrefix, inputParams)
+		log.Print("execThisAction execThisWhen:", checkBool, conv.String(inputParams), err)
+		if err != nil {
+			return inputParams, fmt.Errorf("条件解析失败 when: %s error: %w, ", ac.Control.When, err)
+		}
+		if !checkBool {
+			return inputParams, nil
+		}
+	}
+
+	actionFun, err := GetAction(ac.Namespace, ac.Activity)
+	if err != nil {
+		return inputParams, err
 	}
 
 	retData, err := ac.executeByHookEvent(execCtx, LifecycleEventOnStart, inputParams)
@@ -146,23 +215,60 @@ func (ac *Activity) Execute(ctx context.Context, args map[string]any) (map[strin
 		return inputParams, err
 	}
 
-	retData, err = ac.executeByHookEvent(execCtx, LifecycleEventOnComplete, inputParams)
-	if err != nil {
-		return inputParams, err
+	if len(retData) > 0 {
+		inputParams = mergeNewArguments(inputParams, retData)
 	}
 
-	retData, err = ac.executeByHookEvent(execCtx, LifecycleEventOnSuccess, inputParams)
-	if err != nil {
-		return inputParams, err
+	var actionFunParam any = inputParams
+	if ac.InvokeArgument != "" {
+		jsonTemplate := templates.NewJsonMapTemplate()
+		newArgs, err := jsonTemplate.Replace(ac.InvokeArgument, inputParams)
+		if err == nil {
+			actionFunParam = newArgs
+		}
 	}
-	retData, err = ac.executeByHookEvent(execCtx, LifecycleEventOnError, inputParams)
-	if err != nil {
-		return inputParams, err
+
+	execRetData, err := actionFun.Execute(execCtx, actionFunParam)
+	resultMap := ac.createResponse(ac.Control.returnKeyPrefix, actionFun, actionFunParam, execRetData)
+
+	log.Print("activity action return:", conv.String(resultMap), err)
+
+	var onErr error
+
+	retData, onErr = ac.executeByHookEvent(execCtx, LifecycleEventOnComplete, inputParams)
+	if onErr == nil {
+		if len(retData) > 0 {
+			resultMap = mergeNewArguments(resultMap, retData)
+		}
 	}
-	retData, err = ac.executeByHookEvent(execCtx, LifecycleEventOnTimeout, inputParams)
 	if err != nil {
-		return inputParams, err
+		retData, onErr = ac.executeByHookEvent(execCtx, LifecycleEventOnError, inputParams)
+		if onErr == nil {
+			if len(retData) > 0 {
+				resultMap = mergeNewArguments(resultMap, retData)
+			}
+		}
+		return resultMap, err
 	}
+
+	// 需要缓存该执行对象
+	if ac.Control.CacheTime > 0 {
+		_, _ = cache.NsSet[map[string]any](execCtx, activityCache, actionKey, paramKey, resultMap, time.Duration(ac.Control.CacheTime)*time.Second)
+	}
+
+	retData, onErr = ac.executeByHookEvent(execCtx, LifecycleEventOnSuccess, inputParams)
+	if onErr == nil {
+		if len(retData) > 0 {
+			resultMap = mergeNewArguments(resultMap, retData)
+		}
+	}
+	resultMap = mergeNewArguments(resultMap, inputParams)
+	return resultMap, nil
+
+	//CacheTime     int         `yaml:"cache_time" json:"cache_time,omitempty"`         // 缓存时间，默认为秒
+	//RetryPolicy   RetryPolicy `yaml:"retry_policy" json:"retry_policy,omitempty"`     // 重试策略
+	//OnError       OnErrorType `yaml:"onerror" json:"onerror,omitempty"`               // 如果出现执行错误了，是直接跳出，还是继续执行
+	//OnExit        OnExitType  `yaml:"onexit" json:"onexit,omitempty"`                 // 是否执行完当前的Activity后，就直接返回，后续的则子流程
 
 	//
 	//
@@ -253,6 +359,43 @@ func (ac *Activity) Execute(ctx context.Context, args map[string]any) (map[strin
 
 	//return lo.Assign(overrideParams...), nil
 }
+func (ac *Activity) execThisWhen(execCtx context.Context, returnKeyPrefix string, inputParams map[string]any) (bool, map[string]any, error) {
+	if len(ac.Control.WhenDepends) > 0 {
+		var retErr error
+		lo.ForEachWhile(ac.Control.WhenDepends, func(item *Activity, index int) bool {
+			item.WithReturnKeyPrefix(returnKeyPrefix)
+			oneReturn, err := item.Execute(execCtx, inputParams)
+			if err != nil {
+				retErr = err
+				return false
+			}
+			retMap := ac.makeInputMap(oneReturn)
+			inputParams = mergeNewArguments(inputParams, retMap)
+			return true
+		})
+		if retErr != nil {
+			return false, inputParams, retErr
+		}
+	}
+
+	jsonTemplate := templates.NewJsonMapTemplate()
+	newWhen, err := jsonTemplate.Replace(ac.Control.When, inputParams)
+	if err != nil {
+		return false, inputParams, fmt.Errorf("条件: %s", ac.Control.When)
+	}
+	ruleEngine := ruleengine.NewEngineLogic()
+	runStringArg := conv.KeyListFromMap(inputParams)
+	newWhenString := conv.String(newWhen)
+	checkResult, err := ruleEngine.RunString(newWhenString, runStringArg)
+	if err != nil {
+		return false, inputParams, fmt.Errorf("条件解析失败: %w, RunString: %s", err, newWhenString)
+	}
+	resultBool, err := conv.Convert[bool](checkResult)
+	if err != nil {
+		return false, inputParams, fmt.Errorf("条件解析返回不是bool: %s, %w", newWhenString, err)
+	}
+	return resultBool, inputParams, nil
+}
 
 // // exeDependsOn 执行依赖的前置动作并合并结果
 //
@@ -282,7 +425,7 @@ func (ac *Activity) Execute(ctx context.Context, args map[string]any) (map[strin
 //	}
 
 func (ac *Activity) execWithControl(arguments map[string]any) map[string]any {
-
+	return nil
 }
 func (ac *Activity) makeInputMap(arguments map[string]any) map[string]any {
 	args := cloneMap(arguments)

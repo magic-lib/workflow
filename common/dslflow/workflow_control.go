@@ -55,7 +55,7 @@ func (c *Control) checkControlCondition(ctx context.Context, vars map[string]any
 	ruleEngine := ruleengine.NewEngineLogic()
 	retCheck, err := ruleEngine.RunString(allParamWhen, vars)
 	if err != nil {
-		return false, fmt.Errorf("条件解析失败: %w", err)
+		return false, fmt.Errorf("条件解析失败: %w, runString: %s", err, allParamWhen)
 	}
 	if retBool, ok := retCheck.(bool); ok {
 		return retBool, nil
