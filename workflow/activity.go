@@ -164,7 +164,7 @@ func (ac *Activity) Execute(ctx context.Context, args map[string]any) (map[strin
 			return inputParams, execCtx.Err()
 		}
 	} else if ac.Control.DelayDuration < 0 {
-		_, err := goroutines.GoAsyncTimeout(time.Duration(ac.Control.Timeout)*time.Second, func(paramsIn ...any) (map[string]any, error) {
+		_, err := goroutines.GoAsyncTimeout(execCtx, time.Duration(ac.Control.Timeout)*time.Second, func(ctx context.Context, paramsIn ...any) (map[string]any, error) {
 			_, err := ac.execThisAction(execCtx, inputParams)
 			if err != nil {
 				return nil, err
@@ -386,7 +386,7 @@ func (ac *Activity) execThisWhen(execCtx context.Context, returnKeyPrefix string
 	ruleEngine := ruleengine.NewEngineLogic()
 	runStringArg := conv.KeyListFromMap(inputParams)
 	newWhenString := conv.String(newWhen)
-	checkResult, err := ruleEngine.RunString(newWhenString, runStringArg)
+	checkResult, err := ruleEngine.EvaluateString(newWhenString, runStringArg)
 	if err != nil {
 		return false, inputParams, fmt.Errorf("条件解析失败: %w, RunString: %s", err, newWhenString)
 	}

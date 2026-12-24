@@ -53,7 +53,7 @@ func (c *Control) checkControlCondition(ctx context.Context, vars map[string]any
 	fmt.Println("checkControlCondition:", allParamWhen)
 
 	ruleEngine := ruleengine.NewEngineLogic()
-	retCheck, err := ruleEngine.RunString(allParamWhen, vars)
+	retCheck, err := ruleEngine.EvaluateString(allParamWhen, vars)
 	if err != nil {
 		return false, fmt.Errorf("条件解析失败: %w, runString: %s", err, allParamWhen)
 	}
